@@ -178,12 +178,15 @@ android {
 
 // The Android runtime jar Robolectric needs for SDK 33, fetched by Gradle instead of by
 // Robolectric itself. See the robolectric.offline note in testOptions above.
-val robolectricAndroidAll: Configuration by configurations.creating
+// Two configurations, not one: both artifacts share a name, so a single configuration would
+// keep only the newer version through conflict resolution.
+val robolectricAndroidAll33: Configuration by configurations.creating
+val robolectricAndroidAll35: Configuration by configurations.creating
 
 dependencies {
-    robolectricAndroidAll("org.robolectric:android-all-instrumented:13-robolectric-9030017-i7")
+    robolectricAndroidAll33("org.robolectric:android-all-instrumented:13-robolectric-9030017-i7")
     // Robolectric also loads the app package with the app's own target SDK jar.
-    robolectricAndroidAll("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    robolectricAndroidAll35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 
     // Core Libraries
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
@@ -252,6 +255,7 @@ dependencies {
 }
 
 tasks.register<Copy>("copyRobolectricAndroidAll") {
-    from(robolectricAndroidAll)
+    from(robolectricAndroidAll33)
+    from(robolectricAndroidAll35)
     into(layout.buildDirectory.dir("robolectric-sdk"))
 }
