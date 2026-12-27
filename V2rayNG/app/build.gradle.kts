@@ -226,6 +226,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testRuntimeOnly("org.junit.vintage:junit-vintage-engine")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:nativeruntime-dist-compat:1.0.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     coreLibraryDesugaring(libs.desugar.jdk.libs)
