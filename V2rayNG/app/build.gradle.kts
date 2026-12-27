@@ -182,6 +182,8 @@ val robolectricAndroidAll: Configuration by configurations.creating
 
 dependencies {
     robolectricAndroidAll("org.robolectric:android-all-instrumented:13-robolectric-9030017-i7")
+    // Robolectric also loads the app package with the app's own target SDK jar.
+    robolectricAndroidAll("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 
     // Core Libraries
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
