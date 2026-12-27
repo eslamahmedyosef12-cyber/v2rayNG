@@ -272,6 +272,17 @@ private fun GooConnectCircle(state: GooConnState, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Keeps each " · "-separated value in its own directional run.
+ *
+ * Without this the whole line is laid out as one Arabic paragraph and the pieces jump around:
+ * the timer, the traffic and the speed end up in the wrong order. A first-strong isolate
+ * (U+2068) around each value lets the line read time, data, speed from right to left, which is
+ * the order the values are written in.
+ */
+private fun isolateRuns(line: String): String =
+    line.split(" · ").joinToString(" · ") { "\u2068$it\u2069" }
+
 @Composable
 private fun GooStateBlock(model: GooHomeModel, onRetry: () -> Unit, onOpenLog: () -> Unit) {
     Column(
@@ -299,7 +310,7 @@ private fun GooStateBlock(model: GooHomeModel, onRetry: () -> Unit, onOpenLog: (
         if (sub.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = sub,
+                text = isolateRuns(sub),
                 style = MaterialTheme.typography.bodyMedium,
                 color = GooColors.TextSecondary,
                 textAlign = TextAlign.Center,
