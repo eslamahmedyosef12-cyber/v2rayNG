@@ -21,7 +21,11 @@ import java.io.FileOutputStream
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(
+    sdk = [33],
+    qualifiers = "w360dp-h800dp-xhdpi",
+    application = GooTestApplication::class
+)
 class GooHomeScreenRenderTest {
 
     @get:Rule

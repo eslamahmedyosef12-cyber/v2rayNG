@@ -159,6 +159,8 @@ android {
             // that a temporary `@Test fun probe() = 1` still fails the unit test task.
             it.systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // captureToImage() reads pixels through PixelCopy, which needs the hardware mode.
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         }
         unitTests.isIncludeAndroidResources = true
     }
