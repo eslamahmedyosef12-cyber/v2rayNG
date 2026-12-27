@@ -22,7 +22,6 @@ import com.v2ray.ang.handler.SubscriptionInfoParser
 import com.v2ray.ang.ui.base.BaseViewModel
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -846,8 +845,8 @@ class MainViewModel(
         if (_uiState.value.isTesting) return
         testAllRealPing(true)
         viewModelScope.launch {
-            while (_uiState.value.isTesting) delay(400)
-            delay(700)
+            while (_uiState.value.isTesting) kotlinx.coroutines.delay(400)
+            kotlinx.coroutines.delay(700)
             val groupId = _uiState.value.selectedGroupId
             val best = serverGroupState(groupId).value.rows
                 .filter { it.testDelayMillis > 0L }
