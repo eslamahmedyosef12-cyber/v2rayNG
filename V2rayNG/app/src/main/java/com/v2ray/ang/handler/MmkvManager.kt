@@ -20,14 +20,12 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.dto.entities.AssetUrlCache
 import com.v2ray.ang.dto.entities.AssetUrlItem
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.extension.isGroupType
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
-import com.v2ray.ang.enums.BalancerStrategyType
-import com.v2ray.ang.enums.EConfigType
-import com.v2ray.ang.extension.moveGuid
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.flow.collectLatest
@@ -202,15 +200,6 @@ object MmkvManager {
         }
     }
 
-    /** Reorder the complete stored index without replacing it with a filtered or stale UI snapshot. */
-    internal fun moveServerInGroup(groupId: String, fromGuid: String, toGuid: String): List<String>? =
-        withProfileIndexLock {
-            val order = decodeServerList(groupId)
-            if (!order.moveGuid(fromGuid, toGuid)) return@withProfileIndexLock null
-            requireStorageWrite(persistServerList(order, groupId), "Failed to save profile order")
-            order
-        }
-
 
     /**
      * Decodes the server list for a given subscription.
@@ -267,11 +256,7 @@ object MmkvManager {
         if (json.isNullOrBlank()) {
             return null
         }
-        return JsonUtil.fromJsonSafe(json, ProfileItem::class.java)?.apply {
-            if (configType == EConfigType.POLICYGROUP) {
-                policyGroupType = BalancerStrategyType.normalizeStoredValue(policyGroupType)
-            }
-        }
+        return JsonUtil.fromJsonSafe(json, ProfileItem::class.java)
     }
 
 
@@ -365,10 +350,9 @@ object MmkvManager {
             val serverList = if (append) {
                 decodeServerList(subscriptionId)
             } else {
-                ProfileReplacement.findKeptGroups(
-                    replacedProfiles = replacedServers.associateWith(::decodeServerConfig),
-                    profiles = profiles.values,
-                ).toMutableList()
+                replacedServers.filter { guid ->
+                    decodeServerConfig(guid)?.configType?.isGroupType() == true
+                }.toMutableList()
             }
             val indexedServers = serverList.toHashSet()
             profiles.keys.forEach { guid ->
@@ -778,9 +762,9 @@ object MmkvManager {
      * @param assetid The asset ID.
      * @param assetItem The asset item.
      */
-    fun encodeAsset(assetid: String, assetItem: AssetUrlItem): Boolean {
+    fun encodeAsset(assetid: String, assetItem: AssetUrlItem) {
         val key = assetid.ifBlank { Utils.getUuid() }
-        return assetStorage.encode(key, JsonUtil.toJson(assetItem))
+        assetStorage.encode(key, JsonUtil.toJson(assetItem))
     }
 
     /**
@@ -813,10 +797,9 @@ object MmkvManager {
      * Encodes the routing rulesets.
      *
      * @param rulesetList The list of routing rulesets.
-     * @return Whether the encoding was successful.
      */
-    fun encodeRoutingRulesets(rulesetList: MutableList<RulesetItem>?): Boolean {
-        return if (rulesetList.isNullOrEmpty())
+    fun encodeRoutingRulesets(rulesetList: MutableList<RulesetItem>?) {
+        if (rulesetList.isNullOrEmpty())
             encodeSettings(PREF_ROUTING_RULESET, "")
         else
             encodeSettings(PREF_ROUTING_RULESET, JsonUtil.toJson(rulesetList))

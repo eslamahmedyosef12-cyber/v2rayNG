@@ -3,7 +3,7 @@ package com.v2ray.ang.core
 import android.content.Context
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.CoreConfigContext
-import com.v2ray.ang.dto.entities.ProfileEntry
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
 import com.v2ray.ang.enums.EConfigType
@@ -37,7 +37,7 @@ object CoreConfigContextBuilder {
         }
 
         // Step 1: Resolve the main outbound (always tag = TAG_PROXY).
-        val primaryResolvedOutbound = resolveOutbound(AppConfig.TAG_PROXY, ProfileEntry(guid, config)) ?: run {
+        val primaryResolvedOutbound = resolveOutbound(AppConfig.TAG_PROXY, config) ?: run {
             LogUtil.e(AppConfig.TAG, "Failed to resolve main outbound for '${config.remarks}'")
             return null
         }
@@ -47,12 +47,10 @@ object CoreConfigContextBuilder {
         val resolvedOutbounds = listOf(primaryResolvedOutbound) + routingResolvedOutbounds
         val fallbackResolvedOutbounds = resolveFallbackOutbounds(resolvedOutbounds)
         val routingDomainRules = collectRoutingDomainRulesForDns()
-        val routingRegion = calculateRoutingRegionForDns()
 
         return CoreConfigContext(
             context = context,
             guid = guid,
-            routingRegion = routingRegion,
             resolvedOutbounds = resolvedOutbounds + fallbackResolvedOutbounds,
             routingDomainRules = routingDomainRules,
         )
@@ -63,34 +61,34 @@ object CoreConfigContextBuilder {
      *
      * Custom profiles are ignored at this stage and produce no entry.
      */
-    private fun resolveOutbound(tag: String, entry: ProfileEntry): CoreConfigContext.ResolvedOutbound? {
-        if (entry.profile.configType == EConfigType.CUSTOM) {
+    private fun resolveOutbound(tag: String, profile: ProfileItem): CoreConfigContext.ResolvedOutbound? {
+        if (profile.configType == EConfigType.CUSTOM) {
             return null
         }
 
-        val (resolvedEntries, resolvedType) = when (entry.profile.configType) {
+        val (resolvedProfiles, resolvedType) = when (profile.configType) {
             EConfigType.POLICYGROUP -> Pair(
-                resolvePolicyGroupEntries(entry),
+                resolvePolicyGroupProfiles(profile),
                 CoreResolvedType.POLICYGROUP,
             )
 
             EConfigType.PROXYCHAIN -> {
-                val chainEntries = resolveProxyChainEntries(entry)
-                val type = if (chainEntries.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
-                Pair(chainEntries, type)
+                val chainProfiles = resolveProxyChainProfiles(profile)
+                val type = if (chainProfiles.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
+                Pair(chainProfiles, type)
             }
 
             else -> {
-                val chainEntries = resolveProxyChainEntriesFromGroup(entry)
-                val type = if (chainEntries.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
-                Pair(chainEntries, type)
+                val chainProfiles = resolveProxyChainProfilesFromGroup(profile)
+                val type = if (chainProfiles.size <= 1) CoreResolvedType.NORMAL else CoreResolvedType.PROXYCHAIN
+                Pair(chainProfiles, type)
             }
         }
 
         return CoreConfigContext.ResolvedOutbound(
             tag = tag,
-            entry = entry,
-            resolvedEntries = resolvedEntries,
+            profile = profile,
+            resolvedProfiles = resolvedProfiles,
             resolvedType = resolvedType,
         )
     }
@@ -118,20 +116,20 @@ object CoreConfigContextBuilder {
                     processedTags.add(tag)
 
                     try {
-                        val entry = SettingsManager.getProfileEntryViaRemarks(tag) ?: run {
+                        val profile = SettingsManager.getServerViaRemarks(tag) ?: run {
                             LogUtil.w(AppConfig.TAG, "Routing tag '$tag' has no matching profile — will fall back to proxy at routing time")
                             return@forEach
                         }
-                        val resolvedOutbound = resolveOutbound(tag, entry) ?: run {
+                        val resolvedOutbound = resolveOutbound(tag, profile) ?: run {
                             LogUtil.w(AppConfig.TAG, "Cannot use CUSTOM profile as routing outbound for tag '$tag', skipping")
                             return@forEach
                         }
-                        if (resolvedOutbound.resolvedEntries.isEmpty()) {
+                        if (resolvedOutbound.resolvedProfiles.isEmpty()) {
                             LogUtil.w(AppConfig.TAG, "Routing outbound '$tag' resolved to empty list, skipping")
                             return@forEach
                         }
                         resolvedOutbounds.add(resolvedOutbound)
-                        LogUtil.d(AppConfig.TAG, "Resolved routing outbound: tag='$tag', type='${resolvedOutbound.resolvedType}', profiles=${resolvedOutbound.resolvedEntries.size}")
+                        LogUtil.d(AppConfig.TAG, "Resolved routing outbound: tag='$tag', type='${resolvedOutbound.resolvedType}', profiles=${resolvedOutbound.resolvedProfiles.size}")
                     } catch (e: Exception) {
                         LogUtil.e(AppConfig.TAG, "Failed to resolve routing outbound for tag '$tag', skipping", e)
                     }
@@ -143,60 +141,59 @@ object CoreConfigContextBuilder {
         return resolvedOutbounds
     }
 
-    private fun resolvePolicyGroupEntries(entry: ProfileEntry): List<ProfileEntry> {
+    private fun resolvePolicyGroupProfiles(config: ProfileItem): List<ProfileItem> {
         try {
             val serverList = MmkvManager.decodeAllServerList()
             return serverList
                 .asSequence()
-                .mapNotNull { id -> MmkvManager.decodeServerConfig(id)?.let { ProfileEntry(id, it) } }
-                .filter {
-                    val subscriptionId = entry.profile.policyGroupSubscriptionId
+                .mapNotNull { id -> MmkvManager.decodeServerConfig(id) }
+                .filter { profile ->
+                    val subscriptionId = config.policyGroupSubscriptionId
                     if (subscriptionId.isNullOrBlank()) {
                         true
                     } else {
-                        it.profile.subscriptionId == subscriptionId
+                        profile.subscriptionId == subscriptionId
                     }
                 }
-                .filter {
-                    val filter = entry.profile.policyGroupFilter
+                .filter { profile ->
+                    val filter = config.policyGroupFilter
                     if (filter.isNullOrBlank()) {
                         true
                     } else {
                         try {
-                            Regex(filter).containsMatchIn(it.profile.remarks)
+                            Regex(filter).containsMatchIn(profile.remarks)
                         } catch (_: Exception) {
-                            it.profile.remarks.contains(filter)
+                            profile.remarks.contains(filter)
                         }
                     }
                 }
-                .filter { it.profile.server.isNotNullEmpty() }
-                .filter { Utils.isPureIpAddress(it.profile.server!!) || Utils.isValidUrl(it.profile.server!!) }
-                .filter { !it.profile.configType.isComplexType() }
+                .filter { it.server.isNotNullEmpty() }
+                .filter { Utils.isPureIpAddress(it.server!!) || Utils.isValidUrl(it.server!!) }
+                .filter { !it.configType.isComplexType() }
                 .toList()
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to resolve policy group profiles for '${entry.profile.remarks}'", e)
-            return listOf(entry)
+            LogUtil.e(AppConfig.TAG, "Failed to resolve policy group profiles for '${config.remarks}'", e)
+            return listOf(config)
         }
     }
 
-    private fun resolveProxyChainEntries(entry: ProfileEntry): List<ProfileEntry> {
-        val chainRemarks = entry.profile.proxyChainProfileList
-        if (chainRemarks.isNullOrEmpty()) {
-            return listOf(entry)
+    private fun resolveProxyChainProfiles(config: ProfileItem): List<ProfileItem> {
+        if (config.proxyChainProfiles.isNullOrBlank()) {
+            return listOf(config)
         }
 
         try {
-            return chainRemarks
+            return config.proxyChainProfiles.orEmpty().split(",")
                 .asSequence()
-                .mapNotNull { remark -> SettingsManager.getProfileEntryViaRemarks(remark) }
-                .filter { it.profile.server.isNotNullEmpty() }
-                .filter { Utils.isPureIpAddress(it.profile.server!!) || Utils.isValidUrl(it.profile.server!!) }
-                .filter { !it.profile.configType.isComplexType() }
+                .mapNotNull { remark -> SettingsManager.getServerViaRemarks(remark) }
+                .filter { it.server.isNotNullEmpty() }
+                .filter { Utils.isPureIpAddress(it.server!!) || Utils.isValidUrl(it.server!!) }
+                .filter { !it.configType.isComplexType() }
                 .toList()
                 .reversed()
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain profiles for '${entry.profile.remarks}'", e)
-            return listOf(entry)
+            LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain profiles for '${config.remarks}'", e)
+            return listOf(config)
         }
     }
 
@@ -205,21 +202,21 @@ object CoreConfigContextBuilder {
      *
      * When no chain is available, return a single-node result.
      */
-    private fun resolveProxyChainEntriesFromGroup(entry: ProfileEntry): List<ProfileEntry> {
-        if (entry.profile.subscriptionId.isEmpty()) {
-            return listOf(entry)
+    private fun resolveProxyChainProfilesFromGroup(config: ProfileItem): List<ProfileItem> {
+        if (config.subscriptionId.isEmpty()) {
+            return listOf(config)
         }
 
         try {
-            val subItem = MmkvManager.decodeSubscription(entry.profile.subscriptionId) ?: return listOf(entry)
-            val resolved = mutableListOf<ProfileEntry>()
-            SettingsManager.getProfileEntryViaRemarks(subItem.nextProfile)?.let { resolved.add(it) }
-            resolved.add(entry)
-            SettingsManager.getProfileEntryViaRemarks(subItem.prevProfile)?.let { resolved.add(it) }
+            val subItem = MmkvManager.decodeSubscription(config.subscriptionId) ?: return listOf(config)
+            val resolved = mutableListOf<ProfileItem>()
+            SettingsManager.getServerViaRemarks(subItem.nextProfile)?.let { resolved.add(it) }
+            resolved.add(config)
+            SettingsManager.getServerViaRemarks(subItem.prevProfile)?.let { resolved.add(it) }
             return resolved
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain from group for '${entry.profile.remarks}'", e)
-            return listOf(entry)
+            LogUtil.e(AppConfig.TAG, "Failed to resolve proxy chain from group for '${config.remarks}'", e)
+            return listOf(config)
         }
     }
 
@@ -234,7 +231,7 @@ object CoreConfigContextBuilder {
 
         rulesetItems
             .asSequence()
-            .filter { it.appliesToAllApps }
+            .filter { it.enabled }
             .filter { !it.domain.isNullOrEmpty() }
             .forEach { rule ->
                 val normalizedOutboundTag = when (rule.outboundTag) {
@@ -253,34 +250,6 @@ object CoreConfigContextBuilder {
         return result
     }
 
-    private fun calculateRoutingRegionForDns(): String? {
-        val rulesetItems = MmkvManager.decodeRoutingRulesets()?.filter { it.appliesToAllApps } ?: return null
-        if (rulesetItems.size < 2) {
-            return null
-        }
-
-        val (secondLast, last) = rulesetItems.takeLast(2).let {
-            it.getOrNull(0) to it.getOrNull(1)
-        }
-        if (secondLast?.outboundTag != AppConfig.TAG_DIRECT
-            || last?.outboundTag != AppConfig.TAG_DIRECT
-        ) {
-            return null
-        }
-        val secondLastValue = secondLast.ip?.takeIf { it.size == 1 && it[0].startsWith("geoip:") }?.get(0)?.substringAfter("geoip:")
-        val lastValue = last.domain?.takeIf { it.size == 1 && it[0].startsWith("geosite:") }?.get(0)?.substringAfter("geosite:")
-        val region = if (secondLastValue != null && lastValue != null) {
-            if (secondLastValue == lastValue) {
-                secondLastValue
-            } else {
-                null
-            }
-        } else {
-            null
-        }
-        return region
-    }
-
     /**
      * Resolve and collect fallback outbounds from all POLICYGROUP nodes.
      *
@@ -290,13 +259,13 @@ object CoreConfigContextBuilder {
         return resolvedOutbounds
             .asSequence()
             .filter { it.resolvedType == CoreResolvedType.POLICYGROUP }
-            .filter { BalancerStrategyType.from(it.entry.profile.policyGroupType).supportsObservatory && it.entry.profile.policyGroupTestOutbounds != false }
-            .mapNotNull { it.entry.profile.policyGroupFallbackTag }
+            .filter { BalancerStrategyType.from(it.profile.policyGroupType).supportsObservatory && it.profile.policyGroupTestOutbounds != false }
+            .mapNotNull { it.profile.policyGroupFallbackTag }
             .filter { it !in AppConfig.BUILTIN_OUTBOUND_TAGS && resolvedOutbounds.none { outbound -> outbound.tag == it } }
             .distinct()
             .mapNotNull { tag ->
-                SettingsManager.getProfileEntryViaRemarks(tag)
-                    ?.takeUnless { it.profile.configType == EConfigType.CUSTOM || it.profile.configType == EConfigType.POLICYGROUP }
+                SettingsManager.getServerViaRemarks(tag)
+                    ?.takeUnless { it.configType == EConfigType.CUSTOM || it.configType == EConfigType.POLICYGROUP }
                     ?.let { resolveOutbound(tag, it) }
             }
             .toList()

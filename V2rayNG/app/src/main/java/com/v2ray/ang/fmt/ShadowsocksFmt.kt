@@ -5,7 +5,6 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.idnHost
-import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.net.URI
@@ -42,7 +41,7 @@ object ShadowsocksFmt : FmtBase() {
         val result = if (uri.userInfo.contains(":")) {
             uri.userInfo.split(":", limit = 2)
         } else {
-            Base64Util.decode(uri.userInfo).split(":", limit = 2)
+            Utils.decode(uri.userInfo).split(":", limit = 2)
         }
         if (result.count() == 2) {
             config.method = result.first()
@@ -93,12 +92,12 @@ object ShadowsocksFmt : FmtBase() {
         //part decode
         val indexS = result.indexOf("@")
         result = if (indexS > 0) {
-            Base64Util.decode(result.substring(0, indexS)) + result.substring(
+            Utils.decode(result.substring(0, indexS)) + result.substring(
                 indexS,
                 result.length
             )
         } else {
-            Base64Util.decode(result)
+            Utils.decode(result)
         }
 
         val legacyPattern = "^(.+?):(.*)@(.+?):(\\d+?)/?$".toRegex()
@@ -121,6 +120,6 @@ object ShadowsocksFmt : FmtBase() {
     fun toUri(config: ProfileItem): String {
         val pw = "${config.method}:${config.password}"
 
-        return toUri(config, Base64Util.encode(pw, true), null)
+        return toUri(config, Utils.encode(pw, true), null)
     }
 }

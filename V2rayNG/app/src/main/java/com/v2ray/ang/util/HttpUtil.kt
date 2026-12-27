@@ -6,8 +6,6 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.dto.UrlContentRequest
 import okhttp3.Credentials
 import okhttp3.Headers
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -113,7 +111,7 @@ object HttpUtil {
      * @return The content of the URL as a string.
      */
     fun getUrlContent(request: UrlContentRequest): String? {
-        val url = request.url?.toHttpUrlOrNull() ?: return null
+        val url = request.url ?: return null
         val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
         val requestBuilder = Request.Builder()
             .url(url)
@@ -155,10 +153,6 @@ object HttpUtil {
         var redirects = 0
         val maxRedirects = 3
 
-        // Store origin
-        val originalUrl = requireNotNull(request.url).toHttpUrl()
-        val headersMap = JsonUtil.parseHeadersToMap(request.requestHeaders)
-
         while (redirects++ < maxRedirects) {
             if (currentUrl == null) continue
             val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false)
@@ -173,23 +167,22 @@ object HttpUtil {
                 .header("User-agent", finalUserAgent)
                 .header("Connection", "close")
 
-            val targetUrl = currentUrl.toHttpUrl()
-            val sameOrigin =
-                targetUrl.scheme == originalUrl.scheme &&
-                        targetUrl.host == originalUrl.host &&
-                        targetUrl.port == originalUrl.port
+            applyEmbeddedBasicAuthHeader(currentUrl, requestBuilder)
 
-            if (sameOrigin) {
-                applyEmbeddedBasicAuthHeader(currentUrl, requestBuilder)
 
-                for ((key, value) in headersMap) {
-                    LogUtil.d(AppConfig.TAG, "Adding custom header: $key")
-                    try {
-                        requestBuilder.header(key, value)
-                    } catch (_: IllegalArgumentException) {
-                    }
+            val headersMap = JsonUtil.parseHeadersToMap(request.requestHeaders)
+            for ((key, value) in headersMap) {
+                LogUtil.d(AppConfig.TAG, "Adding custom header: $key = $value")
+                try {
+                    requestBuilder.header(key, value)
+                } catch (_: IllegalArgumentException) {
                 }
             }
+
+            if (request.httpPort != 0 && !request.proxyUsername.isNullOrBlank() && !request.proxyPassword.isNullOrBlank()) {
+                requestBuilder.header("Proxy-Authorization", Credentials.basic(request.proxyUsername, request.proxyPassword))
+            }
+
             client.newCall(requestBuilder.build()).execute().use { response ->
                 when {
                     response.isRedirect -> {
@@ -197,15 +190,10 @@ object HttpUtil {
                         if (location.isNullOrEmpty()) {
                             throw IOException("Redirect location not found")
                         }
-                        val nextUrl = resolveLocation(currentUrl, location)
-                            ?.toHttpUrlOrNull()
-                            ?: throw IOException("Failed to resolve redirect location")
-
-                        if (targetUrl.isHttps && !nextUrl.isHttps) {
-                            throw IOException("HTTPS to HTTP redirect is not allowed")
+                        currentUrl = resolveLocation(currentUrl, location)
+                        if (currentUrl.isNullOrEmpty()) {
+                            throw IOException("Failed to resolve redirect location")
                         }
-
-                        currentUrl = nextUrl.toString()
                         continue
                     }
 
@@ -287,13 +275,11 @@ object HttpUtil {
         }
     }
 
-    enum class DownloadResult { Success, NotFound, Failure }
-
     fun downloadToFile(
         request: UrlContentRequest,
         targetFile: File
-    ): DownloadResult {
-        val url = request.url ?: return DownloadResult.Failure
+    ): Boolean {
+        val url = request.url ?: return false
         val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
         val requestBuilder = Request.Builder()
             .url(url)
@@ -306,19 +292,20 @@ object HttpUtil {
         return try {
             client.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    LogUtil.w(AppConfig.TAG, "Failed to download file, code=${response.code}")
-                    return if (response.code == 404) DownloadResult.NotFound else DownloadResult.Failure
+                    LogUtil.w(AppConfig.TAG, "Failed to download file, code=${response.code}, url=$url")
+                    return false
                 }
-                response.body.byteStream().use { input ->
+                val body = response.body ?: return false
+                body.byteStream().use { input ->
                     targetFile.outputStream().use { output ->
                         input.copyTo(output)
                     }
                 }
-                DownloadResult.Success
+                true
             }
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to download file", e)
-            DownloadResult.Failure
+            LogUtil.e(AppConfig.TAG, "Failed to download file: $url", e)
+            false
         }
     }
 }
