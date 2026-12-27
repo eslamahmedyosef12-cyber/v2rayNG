@@ -158,7 +158,9 @@ android {
             // The key is @API(status = EXPERIMENTAL) in JUnit 6; after a JUnit upgrade, check
             // that a temporary `@Test fun probe() = 1` still fails the unit test task.
             it.systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
         }
+        unitTests.isIncludeAndroidResources = true
     }
 
 }
@@ -220,5 +222,11 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
+    // JVM render check for the GOO screen: Robolectric native graphics + Compose UI test
+    testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }
