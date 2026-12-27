@@ -272,17 +272,6 @@ private fun GooConnectCircle(state: GooConnState, onClick: () -> Unit) {
     }
 }
 
-/**
- * Keeps each " · "-separated value in its own directional run.
- *
- * Without this the whole line is laid out as one Arabic paragraph and the pieces jump around:
- * the timer, the traffic and the speed end up in the wrong order. A first-strong isolate
- * (U+2068) around each value lets the line read time, data, speed from right to left, which is
- * the order the values are written in.
- */
-private fun isolateRuns(line: String): String =
-    line.split(" · ").joinToString(" · ") { "\u2068$it\u2069" }
-
 @Composable
 private fun GooStateBlock(model: GooHomeModel, onRetry: () -> Unit, onOpenLog: () -> Unit) {
     Column(
@@ -309,13 +298,31 @@ private fun GooStateBlock(model: GooHomeModel, onRetry: () -> Unit, onOpenLog: (
         }
         if (sub.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = isolateRuns(sub),
-                style = MaterialTheme.typography.bodyMedium,
-                color = GooColors.TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp)
-            )
+            // Each value gets its own Text so it is laid out as its own run, and the row follows
+            // the layout direction: in Arabic the first value (the timer) sits on the right and
+            // the line reads time, data, speed. One Text for the whole line lets bidi reshuffle
+            // the pieces and strands the speed on the wrong side.
+            Row(
+                modifier = Modifier.padding(horizontal = 32.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                sub.split(" · ").filter { it.isNotBlank() }.forEachIndexed { index, part ->
+                    if (index > 0) {
+                        Text(
+                            text = "·",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GooColors.TextDim,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                    Text(
+                        text = part,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = GooColors.TextSecondary
+                    )
+                }
+            }
         }
         if (model.state == GooConnState.Failed) {
             Row(
