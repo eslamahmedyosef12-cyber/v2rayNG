@@ -161,13 +161,28 @@ android {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             // captureToImage() reads pixels through PixelCopy, which needs the hardware mode.
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Robolectric's own downloader cannot reach Maven Central from the CI runner
+            // (java.io.IOException on the fetch), so Gradle downloads the Android runtime jar
+            // and Robolectric reads it from this folder in offline mode.
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty(
+                "robolectric.dependency.dir",
+                layout.buildDirectory.dir("robolectric-sdk").get().asFile.absolutePath
+            )
+            it.dependsOn("copyRobolectricAndroidAll")
         }
         unitTests.isIncludeAndroidResources = true
     }
 
 }
 
+// The Android runtime jar Robolectric needs for SDK 33, fetched by Gradle instead of by
+// Robolectric itself. See the robolectric.offline note in testOptions above.
+val robolectricAndroidAll: Configuration by configurations.creating
+
 dependencies {
+    robolectricAndroidAll("org.robolectric:android-all-instrumented:13-robolectric-9030017-i7")
+
     // Core Libraries
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 
@@ -232,4 +247,9 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     coreLibraryDesugaring(libs.desugar.jdk.libs)
+}
+
+tasks.register<Copy>("copyRobolectricAndroidAll") {
+    from(robolectricAndroidAll)
+    into(layout.buildDirectory.dir("robolectric-sdk"))
 }
